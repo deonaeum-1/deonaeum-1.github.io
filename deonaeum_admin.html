@@ -223,7 +223,7 @@ body{font-family:-apple-system,sans-serif;background:var(--bg);color:var(--t);ma
   </div>
 
   <div id="preqTab" style="display:none">
-    <div class="form-title" style="margin:4px 0 12px">새 제품 요청 <span style="font-size:12px;font-weight:400;color:#888">· 약사님이 소견에 (제품명)으로 적은 제품 · 처리 전까지 랭킹 제외</span></div>
+    <div class="form-title" style="margin:4px 0 12px">새 제품 <span style="font-size:12px;font-weight:400;color:#888">· 약사님이 목록에 없어 직접 적은 제품 · 설명을 넣으면 앱의 제품 팝업에 나옵니다 (넣기 전에는 "직접 적은 제품"으로만 표시)</span></div>
     <div style="display:flex;gap:8px;margin-bottom:12px">
       <select id="preqSt" class="tag-inp" onchange="renderPreq()" style="flex:1"><option value="open">확인 전</option><option value="done">확인함</option><option value="">전체</option></select>
       <button class="tag-add-btn" onclick="loadPreq()" style="flex:1">새로고침</button>
@@ -546,12 +546,13 @@ async function saveBadwords(){
   catch(e){alert('저장하지 못했습니다');}
 }
 /* ── 신고 ── */
-const REP_KIND={resp:'처방 소견',rxc:'처방 댓글',post:'게시글',cmt:'댓글',user:'사용자'};
+const REP_KIND={resp:'처방 소견',rxc:'처방 의견',pc:'제품 댓글',post:'게시글',cmt:'댓글',user:'사용자'};
 let _repG=[];
 function _repRef(k,id,pid){
   const db=window._db;
   if(k==='resp')return db.collection('responses').doc(id);
   if(k==='rxc')return db.collection('rxComments').doc(id);
+  if(k==='pc')return db.collection('prodComments').doc(id);
   if(k==='post')return db.collection('posts').doc(id);
   if(k==='cmt')return db.collection('posts').doc(pid).collection('comments').doc(id);
   if(k==='user')return db.collection('users').doc(id);
@@ -568,7 +569,7 @@ async function loadReports(){
     await Promise.all(_repG.map(async r=>{try{const d=await _repRef(r.kind,r.tid,r.pid).get();r.doc=d.exists?d.data():null;}catch(e){r.doc=null;}}));
     el.innerHTML=_repG.map((r,i)=>{
       const x=r.doc||{};
-      const text=r.kind==='resp'?(x.summary||''):r.kind==='post'?((x.title?x.title+'\n':'')+(x.body||'')):(r.kind==='cmt'||r.kind==='rxc')?(x.body||''):('닉네임: '+(x.nick||r.tid)+(x.bio?'\n소개: '+x.bio:''));
+      const text=r.kind==='resp'?(x.summary||''):r.kind==='post'?((x.title?x.title+'\n':'')+(x.body||'')):(r.kind==='cmt'||r.kind==='rxc'||r.kind==='pc')?(x.body||''):('닉네임: '+(x.nick||r.tid)+(x.bio?'\n소개: '+x.bio:''));
       const rs={};r.items.forEach(it=>rs[it.reason]=(rs[it.reason]||0)+1);
       const memos=r.items.filter(it=>it.memo).map(it=>`<div style="font-size:12px;color:var(--t2)">· ${_esc(it.memo)} <span style="color:#aaa">(${_esc(it.reporter)})</span></div>`).join('');
       const last=r.items.map(it=>it.createdAt).sort().pop()||'';
@@ -649,11 +650,15 @@ async function makeOfficial(){
   }catch(e){out.textContent='실패: '+(e.code||e.message);}
 }
 /* ── 새 제품 요청 (이름별로 묶어서 목록) ── */
-let _preq=[];
+let _preq=[],_pinfo={},_preqEdit=-1;
+/* 앱과 같은 규칙 — 직접 적은 제품의 열쇠는 'n:'+띄어쓰기 뺀 이름, 문서 이름은 / 를 _ 로 */
+const _pkey=n=>('n:'+String(n||'').replace(/\s+/g,'')).replace(/\//g,'_');
+const _pinfoOf=r=>{for(const n of r.names){const x=_pinfo[_pkey(n)];if(x)return x;}return null;};
 async function loadPreq(){
   const el=document.getElementById('preqList');el.innerHTML='<div class="empty">로딩 중...</div>';
   try{
-    const snap=await db.collection('productRequests').get();
+    const [snap,infoSnap]=await Promise.all([db.collection('productRequests').get(),db.collection('productInfo').get().catch(()=>null)]);
+    _pinfo={};if(infoSnap)infoSnap.forEach(d=>{_pinfo[d.id]=d.data();});
     const g={};
     snap.forEach(d=>{const x=d.data();const k=x.norm||String(x.name||'').toLowerCase().replace(/\s+/g,'');(g[k]=g[k]||{k,names:new Set(),items:[]}).items.push({id:d.id,...x});g[k].names.add(x.name);});
     _preq=Object.values(g).map(r=>{r.open=r.items.some(i=>i.status!=='done');r.last=r.items.map(i=>i.createdAt||'').sort().pop()||'';return r;})
@@ -667,12 +672,34 @@ function renderPreq(){
   const rows=_preq.filter(r=>!st||(st==='open'?r.open:!r.open));
   const caseNm=id=>{const c=(typeof cases!=='undefined'?cases:[]).find(x=>String(x.id)===String(id));return c?(c.title||id):id;};
   document.getElementById('preqList').innerHTML=rows.length?`<div class="form-wrap" style="padding:0;overflow-x:auto"><table style="width:100%;border-collapse:collapse;font-size:13px">
-    <tr style="background:#F7F5F0;text-align:left"><th style="padding:10px">제품명</th><th>약사 수</th><th>케이스</th><th>최근</th><th></th></tr>
+    <tr style="background:#F7F5F0;text-align:left"><th style="padding:10px">제품명</th><th>약사 수</th><th>케이스</th><th>최근</th><th>설명</th><th></th></tr>
     ${rows.map((r,i)=>{const nicks=[...new Set(r.items.map(x=>x.nick))];const cs=[...new Set(r.items.map(x=>caseNm(x.caseId)))];
       return `<tr style="border-top:1px solid var(--border);${r.open?'':'opacity:.5'}"><td style="padding:10px;font-weight:700">${[...r.names].map(_esc).join(' / ')}</td>
       <td title="${_esc(nicks.join(', '))}">${nicks.length}명</td><td>${cs.map(_esc).join(', ')}</td><td style="white-space:nowrap">${r.last.slice(0,10)}</td>
-      <td style="padding-right:10px;white-space:nowrap"><button onclick="preqToggle(${_preq.indexOf(r)})" style="font-size:12px;border:1px solid var(--border);background:#fff;border-radius:8px;padding:4px 10px;cursor:pointer">${r.open?'확인함':'되돌리기'}</button></td></tr>`;}).join('')}
+      <td style="white-space:nowrap">${(()=>{const f=_pinfoOf(r);const k=_preq.indexOf(r);return `<button onclick="preqEdit(${k})" style="font-size:12px;border:1px solid ${f?'var(--border)':'var(--p)'};background:#fff;color:${f?'inherit':'var(--p)'};border-radius:8px;padding:4px 10px;cursor:pointer">${f?'설명 수정':'설명 입력'}</button>`;})()}</td>
+      <td style="padding-right:10px;white-space:nowrap"><button onclick="preqToggle(${_preq.indexOf(r)})" style="font-size:12px;border:1px solid var(--border);background:#fff;border-radius:8px;padding:4px 10px;cursor:pointer">${r.open?'확인함':'되돌리기'}</button></td></tr>
+      ${_preqEdit===_preq.indexOf(r)?(()=>{const f=_pinfoOf(r)||{};return `<tr style="background:#FAFAF7"><td colspan="6" style="padding:12px 10px">
+        <div style="display:grid;grid-template-columns:70px 1fr;gap:8px 10px;align-items:center;max-width:560px">
+          <label>회사</label><input id="piCompany" class="tag-inp" value="${_esc(f.company||'')}" placeholder="예: 종근당건강">
+          <label>분류</label><input id="piCategory" class="tag-inp" value="${_esc(f.category||'')}" placeholder="예: 건강기능식품 / 일반의약품 / 식품">
+          <label>주성분</label><input id="piMain" class="tag-inp" value="${_esc((f.main||[]).join(', '))}" placeholder="쉼표로 구분 · 예: 루테인, 지아잔틴">
+        </div>
+        <div style="margin-top:10px;display:flex;gap:8px"><button class="tag-add-btn" onclick="preqSaveInfo(${_preq.indexOf(r)})">저장</button><button onclick="preqEdit(-1)" style="border:1px solid var(--border);background:#fff;border-radius:8px;padding:6px 14px;cursor:pointer">닫기</button><span id="piMsg" style="font-size:12px;color:#888;align-self:center"></span></div>
+      </td></tr>`;})():''}`;}).join('')}
   </table></div>`:'<div class="empty">요청이 없습니다.</div>';
+}
+function preqEdit(i){_preqEdit=(_preqEdit===i?-1:i);renderPreq();}
+/* 제품 설명 저장 — productInfo/{제품 열쇠}. 같은 제품을 다르게 적은 이름들에 모두 같은 설명을 넣음 */
+async function preqSaveInfo(i){
+  const r=_preq[i];if(!r)return;
+  const company=document.getElementById('piCompany').value.trim(),category=document.getElementById('piCategory').value.trim();
+  const main=document.getElementById('piMain').value.split(',').map(x=>x.trim()).filter(Boolean);
+  const msg=document.getElementById('piMsg');msg.textContent='저장 중...';
+  try{
+    const now=new Date().toISOString();
+    await Promise.all([...r.names].map(n=>{const d={name:n,company,category,main,updatedAt:now};_pinfo[_pkey(n)]=d;return db.collection('productInfo').doc(_pkey(n)).set(d);}));
+    _preqEdit=-1;renderPreq();
+  }catch(e){console.log(e);msg.textContent='저장하지 못했습니다';}
 }
 async function preqToggle(i){
   const r=_preq[i];if(!r)return;const st=r.open?'done':'open';
