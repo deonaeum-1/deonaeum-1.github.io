@@ -350,6 +350,7 @@ body{font-family:-apple-system,sans-serif;background:var(--bg);color:var(--t);ma
 <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-firestore-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-storage-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-auth-compat.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/mammoth@1.8.0/mammoth.browser.min.js"></script>
 <script>
 const cfg={apiKey:"AIzaSyDB_PFZnR_eNp9rH4Pd9avnLNDef6DlUQ8",authDomain:"deonaeum-abcab.firebaseapp.com",projectId:"deonaeum-abcab",storageBucket:"deonaeum-abcab.firebasestorage.app",messagingSenderId:"660777673752",appId:"1:660777673752:web:48d7475f16f71a2b1bcf6d"};
 firebase.initializeApp(cfg);
@@ -1660,8 +1661,25 @@ async function revokeLic(encNick){
       <div style="font-size:17px;font-weight:800" id="sfHead">새 영상 케이스</div>
       <button onclick="sfClose()" aria-label="닫기" style="border:0;background:#F1F3F5;width:34px;height:34px;border-radius:50%;font-size:15px;cursor:pointer">✕</button>
     </div>
-    <div class="field"><label>제목</label><input id="sfTitle" maxlength="20" placeholder="예: 창백한 선미씨"><div class="field-hint">영상 위에 크게 보이는 이름 · 20자까지</div></div>
-    <div class="field"><label>영상</label>
+    <div class="field"><label>종류</label>
+      <select id="sfKind" onchange="sfKindChange()"><option value="case">처방 케이스 — 약사가 처방함</option><option value="column">학술 칼럼 — 읽기만 (처방 없음)</option></select>
+    </div>
+    <div class="field"><label>제목</label><input id="sfTitle" maxlength="30" placeholder="예: 고령의 신혼부부가 임신을 준비할 때"><div class="field-hint">맨 위에 크게 보이는 이름 · 30자까지</div></div>
+    <div class="field"><label>인포그래픽 (약사·일반회원 모두 봄)</label>
+      <input type="file" id="sfInfoFile" accept="image/*" onchange="sfInfoPick(this)" style="font-size:12px">
+      <div id="sfInfoBox" style="width:150px;margin-top:8px;background:var(--bg);border-radius:10px;overflow:hidden;min-height:60px;display:flex;align-items:center;justify-content:center;color:var(--t3);font-size:12px">없음</div>
+      <label style="display:none;align-items:center;gap:6px;font-size:12px;margin-top:6px;text-transform:none" id="sfInfoDelRow"><input type="checkbox" id="sfInfoDel" style="width:auto"> 인포그래픽 지우기</label>
+    </div>
+    <div class="field"><label>칼럼 전문 (약사만 읽음)</label>
+      <input type="file" id="sfDocFile" accept=".docx" onchange="sfDocPick(this)" style="font-size:12px">
+      <div class="field-hint" id="sfDocInfo">워드 파일(.docx)을 그대로 올리면 앱에서 읽기 좋은 글로 바뀌어요</div>
+      <label style="display:none;align-items:center;gap:6px;font-size:12px;margin-top:6px;text-transform:none" id="sfDocDelRow"><input type="checkbox" id="sfDocDel" style="width:auto"> 칼럼 전문 지우기</label>
+    </div>
+    <div class="field" id="sfWhenRow"><label>자료 공개 시점 (약사)</label>
+      <select id="sfDocWhen"><option value="after">처방을 마친 뒤에 공개</option><option value="now">처음부터 공개</option></select>
+      <div class="field-hint">처방 케이스에서 약사가 인포그래픽·칼럼을 언제 볼 수 있는지 · 일반회원은 인포그래픽을 늘 볼 수 있어요</div>
+    </div>
+    <div class="field"><label>영상 (없으면 인포그래픽이 대신 보여요)</label>
       <input type="file" id="sfFile" accept="video/mp4,video/*" onchange="sfPick(this)" style="padding:10px;background:var(--bg);border:1.5px dashed var(--border);border-radius:10px;cursor:pointer;width:100%">
       <div class="field-hint" id="sfFileInfo">수정할 때는 영상을 바꿀 때만 선택하세요</div>
     </div>
@@ -1691,7 +1709,7 @@ async function revokeLic(encNick){
 </div>
 <script>
 /* ── 영상 케이스 (시즌1) — cases/{s001…}: title · videoUrl · thumbUrl · live · createdAt · views · season:1 ── */
-let _shorts=[], _sfId=null, _sfFile=null, _sfThumb=null, _sfBusy=false;
+let _shorts=[], _sfId=null, _sfFile=null, _sfThumb=null, _sfBusy=false, _sfInfo=null, _sfDoc=null;
 const fmtN=n=>n>=1e4?(Math.floor(n/1e3)/10)+'만':Number(n||0).toLocaleString('ko-KR');
 async function loadShorts(){
   const el=document.getElementById('shortList');
@@ -1705,8 +1723,8 @@ async function loadShorts(){
       <div class="case-item" onclick="sfOpen('${c.id}')">
         <div style="width:54px;height:96px;border-radius:8px;overflow:hidden;background:#000;flex-shrink:0">${c.thumbUrl?`<img src="${_esc(c.thumbUrl)}" alt="" style="width:100%;height:100%;object-fit:cover">`:''}</div>
         <div class="case-info">
-          <div class="case-title">${_esc(c.title||'제목 없음')}</div>
-          <div class="case-meta"><span>조회 ${fmtN(c.views||0)}</span><span>처방 ${c.rx}</span><span>${(c.createdAt||'').slice(0,10)}</span></div>
+          <div class="case-title">${c.kind==='column'?'<span style="font-size:11px;font-weight:700;color:#3182F6;background:#E8F1FE;border-radius:5px;padding:2px 6px;margin-right:6px">칼럼</span>':''}${_esc(c.title||'제목 없음')}</div>
+          <div class="case-meta"><span>조회 ${fmtN(c.views||0)}</span><span>처방 ${c.rx}</span>${c.infoUrl?'<span>인포그래픽</span>':''}${c.hasDoc?'<span>칼럼 전문</span>':''}<span>${(c.createdAt||'').slice(0,10)}</span></div>
         </div>
         <button class="mini-btn${c.live?'':' del'}" onclick="event.stopPropagation();sfToggle('${c.id}')">${c.live?'공개 중':'비공개'}</button>
       </div>`).join('');
@@ -1716,7 +1734,14 @@ function sfNextId(){const n=_shorts.map(c=>c.id).filter(x=>/^s\d+$/.test(x)).map
 function sfSetThumb(url){document.getElementById('sfThumbBox').innerHTML=url?`<img src="${_esc(url)}" alt="" style="width:100%;height:100%;object-fit:cover">`:'없음';}
 function sfOpen(id){
   const c=id?_shorts.find(x=>x.id===id):null;
-  _sfId=c?c.id:null;_sfFile=null;_sfThumb=null;
+  _sfId=c?c.id:null;_sfFile=null;_sfThumb=null;_sfInfo=null;_sfDoc=null;
+  document.getElementById('sfKind').value=c&&c.kind==='column'?'column':'case';
+  document.getElementById('sfDocWhen').value=c&&c.docWhen==='now'?'now':'after';sfKindChange();
+  document.getElementById('sfInfoFile').value='';document.getElementById('sfDocFile').value='';
+  document.getElementById('sfInfoBox').innerHTML=c&&c.infoUrl?`<img src="${_esc(c.infoUrl)}" alt="" style="width:100%;display:block">`:'없음';
+  document.getElementById('sfInfoDel').checked=false;document.getElementById('sfInfoDelRow').style.display=c&&c.infoUrl?'flex':'none';
+  document.getElementById('sfDocDel').checked=false;document.getElementById('sfDocDelRow').style.display=c&&c.hasDoc?'flex':'none';
+  document.getElementById('sfDocInfo').textContent=c&&c.hasDoc?'칼럼 전문이 올라가 있어요 · 바꿀 때만 새 워드 파일을 선택하세요':'워드 파일(.docx)을 그대로 올리면 앱에서 읽기 좋은 글로 바뀌어요';
   document.getElementById('sfHead').textContent=c?'영상 케이스 수정 · '+c.id:'새 영상 케이스';
   document.getElementById('sfTitle').value=c?c.title||'':'';
   document.getElementById('sfLive').checked=c?!!c.live:false;
@@ -1758,14 +1783,34 @@ async function sfSaveCase(){
   const title=document.getElementById('sfTitle').value.trim();
   if(!title){alert('제목을 입력해주세요');return;}
   const old=_sfId?_shorts.find(x=>x.id===_sfId):null;
-  if(!old&&!_sfFile){alert('영상을 선택해주세요');return;}
-  if(!_sfThumb&&!(old&&old.thumbUrl)){alert('썸네일을 정해주세요');return;}
+  const kind=document.getElementById('sfKind').value;
+  const infoDel=document.getElementById('sfInfoDel').checked&&!_sfInfo, docDel=document.getElementById('sfDocDel').checked&&!_sfDoc;
+  const hasInfo=!!_sfInfo||(!!(old&&old.infoUrl)&&!infoDel), hasVideo=!!_sfFile||!!(old&&old.videoUrl);
+  if(!hasVideo&&!hasInfo){alert('영상이나 인포그래픽 중 하나는 올려주세요');return;}
+  if(!_sfThumb&&!(old&&old.thumbUrl)&&!_sfInfo){alert('썸네일을 정해주세요');return;}
   const id=_sfId||sfNextId(),stamp=Date.now(),now=new Date().toISOString();
   _sfBusy=true;document.getElementById('sfSave').disabled=true;
   try{
-    const data={title,live:document.getElementById('sfLive').checked,season:1,updatedAt:now};
+    const data={title,kind,docWhen:kind==='column'?'now':document.getElementById('sfDocWhen').value,live:document.getElementById('sfLive').checked,season:1,updatedAt:now};
     if(_sfFile)data.videoUrl=await sfPut(`videos/${id}_${stamp}.${(_sfFile.name.split('.').pop()||'mp4').toLowerCase()}`,_sfFile,'영상');
     if(_sfThumb)data.thumbUrl=await sfPut(`videos/${id}_${stamp}_thumb.jpg`,_sfThumb,'썸네일'); // 서버 저장소 규칙이 videos 폴더만 허락
+    if(_sfInfo){
+      data.infoUrl=await sfPut(`docs/${id}_${stamp}_info.${(_sfInfo.name.split('.').pop()||'jpg').toLowerCase()}`,_sfInfo,'인포그래픽');
+      const sz=await sfImgSize(_sfInfo);data.infoW=sz.w;data.infoH=sz.h;
+      if(!_sfThumb&&!(old&&old.thumbUrl)){const tb=await sfThumbFromImage(_sfInfo);if(tb)data.thumbUrl=await sfPut(`videos/${id}_${stamp}_thumb.jpg`,tb,'썸네일');}
+    }else if(infoDel){data.infoUrl='';data.infoW=0;data.infoH=0;}
+    if(_sfDoc){
+      const blocks=[];
+      for(const b of _sfDoc.blocks){
+        if(b.t!=='img'){blocks.push(b);continue;}
+        const im=_sfDoc.imgs[b.i];if(!im)continue;
+        const blob=sfB64Blob(im.b64,im.type||'image/png'),sz=await sfImgSize(blob);
+        const url=await sfPut(`docs/${id}_${stamp}_${b.i}.${(im.type||'image/png').split('/').pop().replace('jpeg','jpg')}`,blob,`칼럼 그림 ${b.i+1}/${_sfDoc.imgs.length}`);
+        blocks.push({t:'img',url,w:sz.w,h:sz.h});
+      }
+      await window._db.collection('caseDocs').doc(id).set({blocks,updatedAt:now});
+      data.hasDoc=true;
+    }else if(docDel){await window._db.collection('caseDocs').doc(id).delete();data.hasDoc=false;}
     if(!old){data.createdAt=now;data.views=0;}
     await window._db.collection('cases').doc(id).set(data,{merge:true});
     if(old){for(const k of ['videoUrl','thumbUrl'])if(data[k]&&old[k])firebase.storage().refFromURL(old[k]).delete().catch(()=>{});}
@@ -1783,11 +1828,70 @@ async function sfDelete(){
   if(!confirm(`"${c.title}" 영상 케이스를 삭제할까요?\n영상 파일도 지워지고 되돌릴 수 없어요.\n(달린 처방은 남아요 — 숨기기만 하려면 비공개를 쓰세요)`))return;
   try{
     await window._db.collection('cases').doc(c.id).delete();
+    window._db.collection('caseDocs').doc(c.id).delete().catch(()=>{});
     for(const k of ['videoUrl','thumbUrl'])if(c[k])firebase.storage().refFromURL(c[k]).delete().catch(()=>{});
     sfClose();loadShorts();
   }catch(e){alert('삭제 실패: '+e.message);}
 }
-Object.assign(window,{loadShorts,sfOpen,sfClose,sfPick,sfGrab,sfThumbPick,sfSaveCase,sfToggle,sfDelete});
+/* ── 칼럼 워드 파일(.docx) → 글 블록 (앱 칼럼 읽기 화면이 그대로 그림) ── */
+async function sfDocParse(file){
+  const buf=await file.arrayBuffer(),imgs=[];
+  const res=await mammoth.convertToHtml({arrayBuffer:buf},{convertImage:mammoth.images.imgElement(async im=>{imgs.push({type:im.contentType,b64:await im.read('base64')});return {src:'img:'+(imgs.length-1)};})});
+  const doc=new DOMParser().parseFromString(res.value,'text/html'),blocks=[];
+  const txt=el=>{let s='';el.childNodes.forEach(n=>{
+    if(n.nodeType===3)s+=n.textContent;
+    else if(n.nodeName==='BR')s+='\n';
+    else if(n.nodeName==='IMG'||n.nodeName==='UL'||n.nodeName==='OL'){}
+    else if(n.nodeName==='STRONG'||n.nodeName==='B'){const t=txt(n);s+=t.trim()?'**'+t+'**':t;}
+    else s+=txt(n);});return s.replace(/\*\*\*\*/g,'');};
+  // 통째로 굵은 줄 — 번호로 시작하거나 짧으면 소제목, 문장이면 강조 문단
+  const isHead=s=>/^(제\s*\d+\s*부|\d+(-\d+)?\.)/.test(s)||(s.length<=40&&!/[.다요]$/.test(s));
+  const lvl=s=>/^제\s*\d+\s*부/.test(s)?1:/^\d+-\d+\./.test(s)?3:2;
+  const list=(el,d)=>{[...el.children].forEach((li,k)=>{
+    const s=txt(li).trim();if(s)blocks.push(Object.assign({t:'li',s},el.nodeName==='OL'?{n:k+1}:{},d?{d}:{}));
+    [...li.children].forEach(c=>{if(c.nodeName==='UL'||c.nodeName==='OL')list(c,d+1);});});};
+  const walk=el=>{[...el.children].forEach(n=>{const tag=n.nodeName;
+    if(/^H[1-6]$/.test(tag)){const s=txt(n).replace(/\*\*/g,'').trim();if(s)blocks.push({t:'h',l:Math.min(3,+tag[1]),s});}
+    else if(tag==='P'){
+      n.querySelectorAll('img').forEach(i=>blocks.push({t:'img',i:+i.getAttribute('src').slice(4)}));
+      const s=txt(n).trim();if(!s||s==='.')return;
+      const m=s.match(/^\*\*([^*]+)\*\*$/);
+      if(m){m[1].split('\n').map(x=>x.trim()).filter(Boolean).forEach(x=>blocks.push(isHead(x)?{t:'h',l:lvl(x),s:x}:{t:'p',s:'**'+x+'**'}));}
+      else blocks.push({t:'p',s});}
+    else if(tag==='UL'||tag==='OL')list(n,0);
+    else if(tag==='TABLE'){const rows=[...n.querySelectorAll('tr')].map(tr=>({c:[...tr.children].map(td=>td.textContent.trim())}));if(rows.length)blocks.push({t:'table',rows});}
+    else walk(n);});};
+  walk(doc.body);
+  // 맨 앞에 이어지는 굵은 줄은 제목. 그 첫 줄이 "…칼럼" 꼬리표면 작게
+  let k=0;while(k<blocks.length&&blocks[k].t==='h')k++;
+  for(let j=0;j<k;j++)blocks[j].l=0;
+  if(k>=2&&/칼럼|column/i.test(blocks[0].s))blocks[0]={t:'tag',s:blocks[0].s};
+  return {blocks,imgs};
+}
+const sfB64Blob=(b64,type)=>{const bin=atob(b64),u=new Uint8Array(bin.length);for(let i=0;i<bin.length;i++)u[i]=bin.charCodeAt(i);return new Blob([u],{type});};
+const sfImgSize=blob=>new Promise(ok=>{const im=new Image();im.onload=()=>ok({w:im.naturalWidth,h:im.naturalHeight,im});im.onerror=()=>ok({w:0,h:0});im.src=URL.createObjectURL(blob);});
+// 영상이 없는 콘텐츠는 인포그래픽 윗부분을 세로 썸네일로
+async function sfThumbFromImage(blob){
+  const {w,h,im}=await sfImgSize(blob);if(!w)return null;
+  const cw=540,ch=960,cv=document.createElement('canvas');cv.width=cw;cv.height=ch;
+  const sh=Math.min(h,w*ch/cw),g=cv.getContext('2d');g.fillStyle='#fff';g.fillRect(0,0,cw,ch);
+  g.drawImage(im,0,0,w,sh,0,0,cw,sh*cw/w);
+  return new Promise(ok=>cv.toBlob(ok,'image/jpeg',0.85));
+}
+async function sfDocPick(input){
+  const f=input.files[0],el=document.getElementById('sfDocInfo');_sfDoc=null;if(!f)return;
+  if(!/\.docx$/i.test(f.name)){el.innerHTML='<b style="color:var(--red)">워드 파일(.docx)만 올릴 수 있어요</b>';input.value='';return;}
+  el.textContent='읽는 중…';
+  try{
+    _sfDoc=await sfDocParse(f);
+    const n=t=>_sfDoc.blocks.filter(b=>b.t===t).length;
+    el.textContent=`${f.name} · 소제목 ${n('h')} · 문단 ${n('p')+n('li')} · 그림 ${_sfDoc.imgs.length}`;
+  }catch(e){_sfDoc=null;el.innerHTML='<b style="color:var(--red)">파일을 읽지 못했어요: '+_esc(e.message)+'</b>';}
+}
+function sfInfoPick(input){const f=input.files[0];_sfInfo=f||null;document.getElementById('sfInfoBox').innerHTML=f?`<img src="${URL.createObjectURL(f)}" alt="" style="width:100%;display:block">`:'없음';}
+function sfKindChange(){const col=document.getElementById('sfKind').value==='column';document.getElementById('sfWhenRow').style.display=col?'none':'block';}
+
+Object.assign(window,{loadShorts,sfOpen,sfClose,sfPick,sfGrab,sfThumbPick,sfSaveCase,sfToggle,sfDelete,sfDocPick,sfInfoPick,sfKindChange});
 loadShorts();
 </script>
 </body>
