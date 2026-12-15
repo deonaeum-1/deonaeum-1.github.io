@@ -1662,9 +1662,13 @@ async function revokeLic(encNick){
       <button onclick="sfClose()" aria-label="닫기" style="border:0;background:#F1F3F5;width:34px;height:34px;border-radius:50%;font-size:15px;cursor:pointer">✕</button>
     </div>
     <div class="field"><label>종류</label>
-      <select id="sfKind" onchange="sfKindChange()"><option value="case">처방 케이스 — 약사가 처방함</option><option value="column">학술 칼럼 — 읽기만 (처방 없음)</option></select>
+      <select id="sfKind" onchange="sfKindChange()"><option value="case">처방 케이스 — 약사가 처방함</option><option value="column">학술 칼럼 — 읽기만 (처방 없음)</option><option value="vote">투표 — 약사가 둘 중 하나에 투표</option></select>
     </div>
     <div class="field"><label>제목</label><input id="sfTitle" maxlength="30" placeholder="예: 고령의 신혼부부가 임신을 준비할 때"><div class="field-hint">맨 위에 크게 보이는 이름 · 30자까지</div></div>
+    <div class="field" id="sfVoteRow" style="display:none"><label>투표 선택지 두 개</label>
+      <div style="display:flex;gap:8px"><input id="sfVoteA" maxlength="20" placeholder="예: 포스파티딜세린"><input id="sfVoteB" maxlength="20" placeholder="예: 은행잎 추출물"></div>
+      <div class="field-hint">20자까지 · 투표 에피소드에서는 아래 인포그래픽이 투표 창 맨 위에 떠요 (가로형 그림이 잘 맞아요)</div>
+    </div>
     <div class="field"><label>인포그래픽 (약사·일반회원 모두 봄)</label>
       <input type="file" id="sfInfoFile" accept="image/*" onchange="sfInfoPick(this)" style="font-size:12px">
       <div id="sfInfoBox" style="width:150px;margin-top:8px;background:var(--bg);border-radius:10px;overflow:hidden;min-height:60px;display:flex;align-items:center;justify-content:center;color:var(--t3);font-size:12px">없음</div>
@@ -1723,7 +1727,7 @@ async function loadShorts(){
       <div class="case-item" onclick="sfOpen('${c.id}')">
         <div style="width:54px;height:96px;border-radius:8px;overflow:hidden;background:#000;flex-shrink:0">${c.thumbUrl?`<img src="${_esc(c.thumbUrl)}" alt="" style="width:100%;height:100%;object-fit:cover">`:''}</div>
         <div class="case-info">
-          <div class="case-title">${c.kind==='column'?'<span style="font-size:11px;font-weight:700;color:#3182F6;background:#E8F1FE;border-radius:5px;padding:2px 6px;margin-right:6px">칼럼</span>':''}${_esc(c.title||'제목 없음')}</div>
+          <div class="case-title">${c.kind==='column'||c.kind==='vote'?`<span style="font-size:11px;font-weight:700;color:#3182F6;background:#E8F1FE;border-radius:5px;padding:2px 6px;margin-right:6px">${c.kind==='vote'?'투표':'칼럼'}</span>`:''}${_esc(c.title||'제목 없음')}</div>
           <div class="case-meta"><span>조회 ${fmtN(c.views||0)}</span><span>처방 ${c.rx}</span>${c.infoUrl?'<span>인포그래픽</span>':''}${c.hasDoc?'<span>칼럼 전문</span>':''}<span>${(c.createdAt||'').slice(0,10)}</span></div>
         </div>
         <button class="mini-btn${c.live?'':' del'}" onclick="event.stopPropagation();sfToggle('${c.id}')">${c.live?'공개 중':'비공개'}</button>
@@ -1735,7 +1739,8 @@ function sfSetThumb(url){document.getElementById('sfThumbBox').innerHTML=url?`<i
 function sfOpen(id){
   const c=id?_shorts.find(x=>x.id===id):null;
   _sfId=c?c.id:null;_sfFile=null;_sfThumb=null;_sfInfo=null;_sfDoc=null;
-  document.getElementById('sfKind').value=c&&c.kind==='column'?'column':'case';
+  document.getElementById('sfKind').value=c&&(c.kind==='column'||c.kind==='vote')?c.kind:'case';
+  document.getElementById('sfVoteA').value=c?c.voteA||'':'';document.getElementById('sfVoteB').value=c?c.voteB||'':'';
   document.getElementById('sfDocWhen').value=c&&c.docWhen==='now'?'now':'after';sfKindChange();
   document.getElementById('sfInfoFile').value='';document.getElementById('sfDocFile').value='';
   document.getElementById('sfInfoBox').innerHTML=c&&c.infoUrl?`<img src="${_esc(c.infoUrl)}" alt="" style="width:100%;display:block">`:'없음';
@@ -1784,6 +1789,8 @@ async function sfSaveCase(){
   if(!title){alert('제목을 입력해주세요');return;}
   const old=_sfId?_shorts.find(x=>x.id===_sfId):null;
   const kind=document.getElementById('sfKind').value;
+  const voteA=document.getElementById('sfVoteA').value.trim(), voteB=document.getElementById('sfVoteB').value.trim();
+  if(kind==='vote'&&(!voteA||!voteB)){alert('투표 선택지 두 개를 입력해주세요');return;}
   const infoDel=document.getElementById('sfInfoDel').checked&&!_sfInfo, docDel=document.getElementById('sfDocDel').checked&&!_sfDoc;
   const hasInfo=!!_sfInfo||(!!(old&&old.infoUrl)&&!infoDel), hasVideo=!!_sfFile||!!(old&&old.videoUrl);
   if(!hasVideo&&!hasInfo){alert('영상이나 인포그래픽 중 하나는 올려주세요');return;}
@@ -1791,7 +1798,7 @@ async function sfSaveCase(){
   const id=_sfId||sfNextId(),stamp=Date.now(),now=new Date().toISOString();
   _sfBusy=true;document.getElementById('sfSave').disabled=true;
   try{
-    const data={title,kind,docWhen:kind==='column'?'now':document.getElementById('sfDocWhen').value,live:document.getElementById('sfLive').checked,season:1,updatedAt:now};
+    const data={title,kind,voteA:kind==='vote'?voteA:'',voteB:kind==='vote'?voteB:'',docWhen:kind==='case'?document.getElementById('sfDocWhen').value:'now',live:document.getElementById('sfLive').checked,season:1,updatedAt:now};
     if(_sfFile)data.videoUrl=await sfPut(`videos/${id}_${stamp}.${(_sfFile.name.split('.').pop()||'mp4').toLowerCase()}`,_sfFile,'영상');
     if(_sfThumb)data.thumbUrl=await sfPut(`videos/${id}_${stamp}_thumb.jpg`,_sfThumb,'썸네일'); // 서버 저장소 규칙이 videos 폴더만 허락
     if(_sfInfo){
@@ -1889,7 +1896,7 @@ async function sfDocPick(input){
   }catch(e){_sfDoc=null;el.innerHTML='<b style="color:var(--red)">파일을 읽지 못했어요: '+_esc(e.message)+'</b>';}
 }
 function sfInfoPick(input){const f=input.files[0];_sfInfo=f||null;document.getElementById('sfInfoBox').innerHTML=f?`<img src="${URL.createObjectURL(f)}" alt="" style="width:100%;display:block">`:'없음';}
-function sfKindChange(){const col=document.getElementById('sfKind').value==='column';document.getElementById('sfWhenRow').style.display=col?'none':'block';}
+function sfKindChange(){const k=document.getElementById('sfKind').value;document.getElementById('sfWhenRow').style.display=k==='case'?'block':'none';document.getElementById('sfVoteRow').style.display=k==='vote'?'block':'none';}
 
 Object.assign(window,{loadShorts,sfOpen,sfClose,sfPick,sfGrab,sfThumbPick,sfSaveCase,sfToggle,sfDelete,sfDocPick,sfInfoPick,sfKindChange});
 loadShorts();
