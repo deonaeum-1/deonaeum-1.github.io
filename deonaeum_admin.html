@@ -547,7 +547,7 @@ async function saveBadwords(){
   catch(e){alert('저장하지 못했습니다');}
 }
 /* ── 신고 ── */
-const REP_KIND={resp:'처방 소견',rxc:'처방 의견',pc:'제품 댓글',post:'게시글',cmt:'댓글',user:'사용자'};
+const REP_KIND={resp:'선택 소견',rxc:'선택 의견',pc:'제품 댓글',post:'게시글',cmt:'댓글',user:'사용자'};
 let _repG=[];
 function _repRef(k,id,pid){
   const db=window._db;
@@ -1662,7 +1662,7 @@ async function revokeLic(encNick){
       <button onclick="sfClose()" aria-label="닫기" style="border:0;background:#F1F3F5;width:34px;height:34px;border-radius:50%;font-size:15px;cursor:pointer">✕</button>
     </div>
     <div class="field"><label>종류</label>
-      <select id="sfKind" onchange="sfKindChange()"><option value="case">처방 케이스 — 약사가 처방함</option><option value="column">학술 칼럼 — 읽기만 (처방 없음)</option><option value="vote">투표 — 약사가 둘 중 하나에 투표</option></select>
+      <select id="sfKind" onchange="sfKindChange()"><option value="case">선택하기 — 약사가 제품을 선택함</option><option value="column">학술 칼럼 — 읽기만 (선택 없음)</option><option value="vote">투표 — 약사가 둘 중 하나에 투표</option></select>
     </div>
     <div class="field"><label>제목</label><input id="sfTitle" maxlength="30" placeholder="예: 고령의 신혼부부가 임신을 준비할 때"><div class="field-hint">맨 위에 크게 보이는 이름 · 30자까지</div></div>
     <div class="field" id="sfVoteRow" style="display:none"><label>투표 선택지 두 개</label>
@@ -1680,8 +1680,8 @@ async function revokeLic(encNick){
       <label style="display:none;align-items:center;gap:6px;font-size:12px;margin-top:6px;text-transform:none" id="sfDocDelRow"><input type="checkbox" id="sfDocDel" style="width:auto"> 칼럼 전문 지우기</label>
     </div>
     <div class="field" id="sfWhenRow"><label>자료 공개 시점 (약사)</label>
-      <select id="sfDocWhen"><option value="after">처방을 마친 뒤에 공개</option><option value="now">처음부터 공개</option></select>
-      <div class="field-hint">처방 케이스에서 약사가 인포그래픽·칼럼을 언제 볼 수 있는지 · 일반회원은 인포그래픽을 늘 볼 수 있어요</div>
+      <select id="sfDocWhen"><option value="after">선택을 마친 뒤에 공개</option><option value="now">처음부터 공개</option></select>
+      <div class="field-hint">선택하기 케이스에서 약사가 인포그래픽·칼럼을 언제 볼 수 있는지 · 일반회원은 인포그래픽을 늘 볼 수 있어요</div>
     </div>
     <div class="field"><label>영상 (없으면 인포그래픽이 대신 보여요)</label>
       <input type="file" id="sfFile" accept="video/mp4,video/*" onchange="sfPick(this)" style="padding:10px;background:var(--bg);border:1.5px dashed var(--border);border-radius:10px;cursor:pointer;width:100%">
@@ -1728,7 +1728,7 @@ async function loadShorts(){
         <div style="width:54px;height:96px;border-radius:8px;overflow:hidden;background:#000;flex-shrink:0">${c.thumbUrl?`<img src="${_esc(c.thumbUrl)}" alt="" style="width:100%;height:100%;object-fit:cover">`:''}</div>
         <div class="case-info">
           <div class="case-title">${c.kind==='column'||c.kind==='vote'?`<span style="font-size:11px;font-weight:700;color:#3182F6;background:#E8F1FE;border-radius:5px;padding:2px 6px;margin-right:6px">${c.kind==='vote'?'투표':'칼럼'}</span>`:''}${_esc(c.title||'제목 없음')}</div>
-          <div class="case-meta"><span>조회 ${fmtN(c.views||0)}</span><span>처방 ${c.rx}</span>${c.infoUrl?'<span>인포그래픽</span>':''}${c.hasDoc?'<span>칼럼 전문</span>':''}<span>${(c.createdAt||'').slice(0,10)}</span></div>
+          <div class="case-meta"><span>조회 ${fmtN(c.views||0)}</span><span>선택 ${c.rx}</span>${c.infoUrl?'<span>인포그래픽</span>':''}${c.hasDoc?'<span>칼럼 전문</span>':''}<span>${(c.createdAt||'').slice(0,10)}</span></div>
         </div>
         <button class="mini-btn${c.live?'':' del'}" onclick="event.stopPropagation();sfToggle('${c.id}')">${c.live?'공개 중':'비공개'}</button>
       </div>`).join('');
@@ -1832,7 +1832,7 @@ async function sfToggle(id){
 }
 async function sfDelete(){
   const c=_shorts.find(x=>x.id===_sfId);if(!c)return;
-  if(!confirm(`"${c.title}" 영상 케이스를 삭제할까요?\n영상 파일도 지워지고 되돌릴 수 없어요.\n(달린 처방은 남아요 — 숨기기만 하려면 비공개를 쓰세요)`))return;
+  if(!confirm(`"${c.title}" 영상 케이스를 삭제할까요?\n영상 파일도 지워지고 되돌릴 수 없어요.\n(달린 선택은 남아요 — 숨기기만 하려면 비공개를 쓰세요)`))return;
   try{
     await window._db.collection('cases').doc(c.id).delete();
     window._db.collection('caseDocs').doc(c.id).delete().catch(()=>{});
